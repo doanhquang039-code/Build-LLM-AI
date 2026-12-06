@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "health_edu_ai"
 version = "0.2.0"
 edition = "2021"
