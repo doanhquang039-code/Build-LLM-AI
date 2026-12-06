@@ -9,7 +9,7 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use uuid::Uuid;
 
 #[derive(Clone)] struct App { http: reqwest::Client, cfg: Arc<Config>, limits: Arc<Mutex<HashMap<String, Vec<Instant>>>> }
-struct Config { jwt: String, admin_user: String, admin_pass: String, student_user: String, student_pass: String, ai_url: String, ai_key: String, chat_model: String, embedding_model: String, vector_dim: usize, milvus_url: String, collection: String, top_k: usize }
+struct Config { jwt: String, admin_user: String, admin_pass: String, student_user: String, student_pass: String, ai_url: String, ai_key: String, chat_model: String, embedding_model: String, vector_dim: usize, milvus_url: String, milvus_token: String, collection: String, top_k: usize }
 #[derive(Serialize, Deserialize)] struct Claims { sub: String, role: String, exp: usize }
 #[derive(Deserialize)] struct Login { username: String, password: String }
 #[derive(Deserialize)] struct Ingest { source: String, text: String }
@@ -22,7 +22,7 @@ fn fail(code: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<ApiError>
 fn envv(key: &str, default: &str) -> String { env::var(key).unwrap_or_else(|_| default.to_owned()) }
 impl Config { fn from_env() -> Self { Self {
  jwt: envv("JWT_SECRET", ""), admin_user: envv("ADMIN_USER", "admin"), admin_pass: envv("ADMIN_PASSWORD", ""), student_user: envv("STUDENT_USER", "student"), student_pass: envv("STUDENT_PASSWORD", ""),
- ai_url: envv("OPENAI_BASE_URL", "https://api.openai.com/v1").trim_end_matches('/').to_owned(), ai_key: envv("OPENAI_API_KEY", ""), chat_model: envv("CHAT_MODEL", "gpt-4o-mini"), embedding_model: envv("EMBEDDING_MODEL", "text-embedding-3-small"), vector_dim: envv("EMBEDDING_DIM", "1536").parse().unwrap_or(1536), milvus_url: envv("MILVUS_URL", "http://milvus:19530").trim_end_matches('/').to_owned(), collection: envv("MILVUS_COLLECTION", "health_edu_chunks"), top_k: envv("TOP_K", "5").parse().unwrap_or(5)
+ ai_url: envv("OPENAI_BASE_URL", "https://api.openai.com/v1").trim_end_matches('/').to_owned(), ai_key: envv("OPENAI_API_KEY", ""), chat_model: envv("CHAT_MODEL", "gpt-4o-mini"), embedding_model: envv("EMBEDDING_MODEL", "text-embedding-3-small"), vector_dim: envv("EMBEDDING_DIM", "1536").parse().unwrap_or(1536), milvus_url: envv("MILVUS_URL", "http://milvus:19530").trim_end_matches('/').to_owned(), milvus_token: envv("MILVUS_TOKEN", ""), collection: envv("MILVUS_COLLECTION", "health_edu_chunks"), top_k: envv("TOP_K", "5").parse().unwrap_or(5)
 } } }
 fn now() -> usize { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as usize }
 async fn rate_limit(app: &App, identity: &str, limit: usize) -> Result<(), (StatusCode, Json<ApiError>)> {
@@ -42,7 +42,9 @@ fn authorized(headers: &HeaderMap, app: &App, roles: &[&str]) -> Result<Claims, 
  Ok(data.claims)
 }
 async fn milvus(app: &App, path: &str, body: Value) -> Result<Value, String> {
- let r = app.http.post(format!("{}/v2/vectordb/{}", app.cfg.milvus_url, path)).json(&body).send().await.map_err(|e| e.to_string())?;
+ let mut request = app.http.post(format!("{}/v2/vectordb/{}", app.cfg.milvus_url, path)).header("Accept-Type-Allow-Int64", "false");
+ if !app.cfg.milvus_token.is_empty() { request = request.bearer_auth(&app.cfg.milvus_token); }
+ let r = request.json(&body).send().await.map_err(|e| e.to_string())?;
  let status = r.status(); let v: Value = r.json().await.map_err(|e| e.to_string())?;
  if !status.is_success() || v.get("code").and_then(Value::as_i64).unwrap_or(0) != 0 { return Err(format!("Milvus {path}: {}", v.get("message").and_then(Value::as_str).unwrap_or("request failed"))); }
  Ok(v)
@@ -129,8 +131,10 @@ async fn main() {
  let origin=envv("FRONTEND_ORIGIN","http://localhost:8080");
  let cors=CorsLayer::new().allow_origin(origin.parse::<axum::http::HeaderValue>().expect("FRONTEND_ORIGIN must be a valid origin")).allow_methods([Method::GET,Method::POST]).allow_headers([header::AUTHORIZATION,header::CONTENT_TYPE]);
  let routes=Router::new().route("/",get(index)).route("/health",get(health)).route("/api/v1/login",post(login)).route("/api/v1/documents",post(ingest)).route("/api/v1/chat",post(chat)).route("/api/v1/evaluate",post(evaluate)).with_state(app).layer(cors).layer(TraceLayer::new_for_http());
- let addr=envv("BIND_ADDR","0.0.0.0:8080"); let listener=TcpListener::bind(&addr).await.expect("bind address"); tracing::info!("Listening on {addr}"); axum::serve(listener,routes).await.expect("server");
+ let default_port=envv("PORT","80");
+ let addr=env::var("BIND_ADDR").unwrap_or_else(|_|format!("0.0.0.0:{default_port}")); let listener=TcpListener::bind(&addr).await.expect("bind address"); tracing::info!("Listening on {addr}"); axum::serve(listener,routes).await.expect("server");
 }
+
 
 
 

@@ -28,3 +28,7 @@ RAG pipeline, truy hồi nguồn, rate limit theo tiến trình và endpoint LLM
 Không dùng mật khẩu mẫu. Cấu hình HTTPS/reverse proxy, CORS theo domain, quản lý secrets an toàn, backup Milvus, xác thực người dùng bền vững, rate limit phân tán, audit log, lọc dữ liệu nhạy cảm, phê duyệt chuyên môn và quy trình đánh giá red-team trước khi mở truy cập công khai.
 
 
+
+## Deploy trên Vercel
+
+Vercel không chạy `docker-compose.yml`; Dockerfile chỉ triển khai API container. Milvus phải chạy ở dịch vụ bên ngoài (ví dụ Zilliz Cloud), vì hostname `milvus` chỉ dùng trong mạng Docker Compose local. Trong Vercel Project Settings → Environment Variables, cấu hình `OPENAI_API_KEY`, `JWT_SECRET` (32+ ký tự), `ADMIN_USER`, `ADMIN_PASSWORD`, `STUDENT_USER`, `STUDENT_PASSWORD`, `MILVUS_URL` (HTTPS endpoint public của Milvus/Zilliz) và `MILVUS_TOKEN` (token truy cập). Không đặt `MILVUS_URL=http://milvus:19530` trên Vercel. Backend nhận cổng từ `PORT` (mặc định 80); không đặt `BIND_ADDR` ở Vercel. Sau khi thêm biến, redeploy project.

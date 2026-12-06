@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 COPY --from=build /app/target/release/health_edu_ai /usr/local/bin/health_edu_ai
 COPY web ./web
-EXPOSE 8080
+EXPOSE 80 8080
 CMD ["health_edu_ai"]
+
 
